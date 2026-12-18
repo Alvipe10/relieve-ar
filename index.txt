@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b2a24">
+<title>Relieve AR</title>
+<meta name="description" content="Apunte la cámara del celular al paisaje y vea los nombres de volcanes, cerros, cataratas y lagunas cercanos, con su distancia y altura. Usa GPS, brújula y datos abiertos de OpenStreetMap.">
+<style>
+:root{--ink:#f4f1e8;--dim:#c9d3cc;--accent:#ffb020;--panel:rgba(8,30,26,.78);--line:rgba(255,255,255,.18)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#0b2a24;color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+#cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;background:linear-gradient(#5f9fc4 0%,#a9cfe0 48%,#3f6b4a 52%,#20402b 100%)}
+#ar{position:fixed;inset:0;pointer-events:none}
+.lab{position:absolute;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;pointer-events:auto}
+.lab b{display:block;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:5px 9px;font-size:14px;font-weight:600;white-space:nowrap;max-width:62vw;overflow:hidden;text-overflow:ellipsis;backdrop-filter:blur(4px)}
+.lab small{display:block;font-weight:400;font-size:12px;color:var(--dim)}
+.lab i{display:block;width:2px;background:rgba(255,255,255,.7)}
+.lab.v b{border-color:var(--accent)}
+.lab.sel b{background:var(--accent);color:#1b1200}.lab.sel small{color:#3a2a00}
+header{position:fixed;top:0;left:0;right:0;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;display:flex;gap:8px;align-items:center;background:linear-gradient(rgba(0,0,0,.55),transparent)}
+header h1{font-size:17px;margin:0;flex:1}
+#hdg{font-variant-numeric:tabular-nums;font-weight:700;font-size:15px}
+#tick{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 44px);width:2px;height:18px;background:var(--accent);transform:translateX(-50%)}
+#rose{position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top) + 64px);height:20px;font-size:12px;color:var(--dim);pointer-events:none}
+#rose span{position:absolute;transform:translateX(-50%)}
+footer{position:fixed;left:0;right:0;bottom:0;padding:10px 12px calc(env(safe-area-inset-bottom) + 10px);background:linear-gradient(transparent,rgba(0,0,0,.65));display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}
+#msg{flex:1 1 100%;font-size:13px;color:var(--dim)}
+button,select{font:inherit;font-size:15px;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 14px}
+button.pri{background:var(--accent);color:#1b1200;border:0;font-weight:700}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+#start{position:fixed;inset:0;display:grid;place-items:center;padding:24px;background:#0b2a24;z-index:5}
+#start>div{max-width:440px}
+#start h2{font-size:34px;line-height:1.05;margin:0 0 12px}
+#start p{color:var(--dim);margin:0 0 14px}
+#start ul{color:var(--dim);padding-left:20px;margin:0 0 18px}
+#sheet{position:fixed;left:0;right:0;bottom:0;max-height:70vh;overflow:auto;background:#0e322b;border-top:1px solid var(--line);border-radius:16px 16px 0 0;padding:16px 16px calc(env(safe-area-inset-bottom) + 16px);z-index:4;display:none}
+#sheet.on{display:block}
+#sheet h3{margin:0 0 10px;font-size:18px}
+#sheet label{display:block;margin:12px 0 4px;color:var(--dim);font-size:14px}
+#sheet input[type=range]{width:100%;height:32px}
+#sheet input[type=number]{width:100%;font-size:16px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:#0b2a24;color:var(--ink);padding:0 10px}
+.row{display:flex;gap:8px}.row>*{flex:1}
+#info{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 120px);background:var(--panel);border:1px solid var(--accent);border-radius:14px;padding:12px 14px;display:none;z-index:3}
+#info.on{display:block}
+#info h4{margin:0 0 4px;font-size:18px}
+#info p{margin:0;color:var(--dim);font-size:14px}
+#info a{color:var(--accent)}
+@media (orientation:landscape){#warn{display:block!important}}
+#warn{display:none;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:var(--panel);padding:12px 16px;border-radius:12px;z-index:6}
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted autoplay></video>
+<div id="ar"></div>
+<header><h1>Relieve AR</h1><span id="hdg">--°</span></header>
+<div id="tick"></div>
+<div id="rose"></div>
+<div id="info"><h4 id="iname"></h4><p id="itext"></p></div>
+<footer>
+  <div id="msg">Listo para empezar.</div>
+  <select id="rad" aria-label="Radio de búsqueda">
+    <option value="10000">10 km</option>
+    <option value="25000" selected>25 km</option>
+    <option value="50000">50 km</option>
+  </select>
+  <button id="reload" type="button">Actualizar</button>
+  <button id="cfg" type="button">Ajustes</button>
+</footer>
+<div id="sheet" role="dialog" aria-label="Ajustes">
+  <h3>Ajustes</h3>
+  <label for="fov">Ancho de visión de la cámara: <span id="fovv"></span>°</label>
+  <input id="fov" type="range" min="30" max="90" step="1" value="50">
+  <label for="off">Corrección de brújula: <span id="offv"></span>°</label>
+  <input id="off" type="range" min="-40" max="40" step="1" value="0">
+  <p style="color:var(--dim);font-size:13px;margin:6px 0 0">Para calibrar: apunte a un cerro que conozca y mueva la corrección hasta que la etiqueta quede encima. Si la brújula falla, mueva el celular haciendo un 8 en el aire.</p>
+  <label>Ubicación manual (para probar sin GPS)</label>
+  <div class="row"><input id="mlat" type="number" step="any" placeholder="Latitud" inputmode="decimal"><input id="mlon" type="number" step="any" placeholder="Longitud" inputmode="decimal"></div>
+  <div class="row" style="margin-top:8px"><button id="useman" type="button">Usar esta ubicación</button><button id="usegps" type="button">Volver al GPS</button></div>
+  <div class="row" style="margin-top:14px"><button id="close" class="pri" type="button">Cerrar</button></div>
+  <p style="color:var(--dim);font-size:12px;margin-top:14px">Datos: © colaboradores de OpenStreetMap (ODbL). Prototipo: las posiciones son aproximadas y dependen de la brújula del celular.</p>
+</div>
+<div id="start"><div>
+  <h2>Apunte al paisaje y vea los nombres</h2>
+  <p>Esta página usa la cámara, el GPS y la brújula del celular para mostrar encima de la imagen los volcanes, cerros, cataratas y lagunas cercanos, con su distancia y altura.</p>
+  <ul><li>Sostenga el celular en vertical.</li><li>Dé permiso a la cámara, la ubicación y el movimiento.</li><li>Necesita internet para bajar los datos la primera vez.</li></ul>
+  <button id="go" class="pri" type="button" style="width:100%">Empezar</button>
+  <button id="demo" type="button" style="width:100%;margin-top:10px">Probar sin cámara</button>
+</div></div>
+<div id="warn">Gire el celular a vertical.</div>
+<script>
+{
+const $=id=>document.getElementById(id);
+const D=Math.PI/180, R=6371000;
+const KIND={volcano:'Volcán',peak:'Cerro o pico',hill:'Loma',ridge:'Fila',waterfall:'Catarata',water:'Laguna o lago',saddle:'Paso'};
+const S={lat:null,lon:null,alt:null,acc:null,hdg:null,pitch:0,items:[],manual:false,demo:false,last:null,sel:null};
+let fov=+$('fov').value, off=+$('off').value, sx=0, sy=1, pitchS=0;
+try{const c=JSON.parse(localStorage.getItem('rar')||'{}');if(c.fov)fov=c.fov;if(c.off!=null)off=c.off;$('fov').value=fov;$('off').value=off}catch(e){}
+const save=()=>{try{localStorage.setItem('rar',JSON.stringify({fov,off}))}catch(e){}};
+const msg=t=>$('msg').textContent=t;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function dist(a,b,c,d){const p=(c-a)*D,q=(d-b)*D,h=Math.sin(p/2)**2+Math.cos(a*D)*Math.cos(c*D)*Math.sin(q/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+function bearing(a,b,c,d){const y=Math.sin((d-b)*D)*Math.cos(c*D),x=Math.cos(a*D)*Math.sin(c*D)-Math.sin(a*D)*Math.cos(c*D)*Math.cos((d-b)*D);return (Math.atan2(y,x)/D+360)%360}
+function diff(a,b){return ((a-b+540)%360)-180}
+
+/* Brújula: dirección hacia donde mira la cámara trasera */
+function camDir(al,be,ga){
+  const x=be*D,y=ga*D,z=al*D,cX=Math.cos(x),cY=Math.cos(y),cZ=Math.cos(z),sX=Math.sin(x),sY=Math.sin(y),sZ=Math.sin(z);
+  const vx=-cZ*sY-sZ*sX*cY, vy=-sZ*sY+cZ*sX*cY, vz=-cX*cY;
+  return {h:(Math.atan2(vx,vy)/D+360)%360, p:Math.asin(Math.max(-1,Math.min(1,vz)))/D};
+}
+function setHeading(h,p){
+  sx=sx*.8+Math.sin(h*D)*.2; sy=sy*.8+Math.cos(h*D)*.2;
+  S.hdg=(Math.atan2(sx,sy)/D+360)%360;
+  if(p!=null)pitchS=pitchS*.8+p*.2, S.pitch=pitchS;
+}
+let gotAbs=false;
+function onAbs(e){if(e.alpha==null)return;gotAbs=true;const c=camDir(e.alpha,e.beta,e.gamma);setHeading(c.h,c.p)}
+function onRel(e){
+  if(e.webkitCompassHeading!=null){const c=camDir(0,e.beta,e.gamma);setHeading(e.webkitCompassHeading,c.p);return}
+  if(gotAbs||e.alpha==null)return;
+  if(e.absolute){const c=camDir(e.alpha,e.beta,e.gamma);setHeading(c.h,c.p)}
+}
+async function sensors(){
+  try{if(window.DeviceOrientationEvent&&typeof DeviceOrientationEvent.requestPermission==='function'){const r=await DeviceOrientationEvent.requestPermission();if(r!=='granted')msg('Sin permiso de movimiento: la brújula no va a funcionar.')}}catch(e){}
+  addEventListener('deviceorientationabsolute',onAbs,true);
+  addEventListener('deviceorientation',onRel,true);
+}
+async function camera(){
+  try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920}},audio:false});$('cam').srcObject=s;await $('cam').play().catch(()=>{})}
+  catch(e){msg('No pude abrir la cámara ('+e.name+'). Las etiquetas igual se muestran.')}
+}
+let watchId=null;
+function gps(){
+  if(!navigator.geolocation){msg('Este navegador no da la ubicación.');return}
+  watchId=navigator.geolocation.watchPosition(p=>{
+    if(S.manual)return;
+    S.lat=p.coords.latitude;S.lon=p.coords.longitude;S.acc=p.coords.accuracy;
+    if(p.coords.altitude!=null)S.alt=p.coords.altitude;
+    maybeLoad();
+  },e=>msg('No tengo ubicación: '+(e.code===1?'falta el permiso.':'el GPS no responde.')),{enableHighAccuracy:true,maximumAge:5000,timeout:20000});
+}
+
+/* Datos abiertos de OpenStreetMap vía Overpass */
+const EP=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+function maybeLoad(force){
+  if(S.lat==null)return;
+  if(!force&&S.last&&dist(S.lat,S.lon,S.last.lat,S.last.lon)<2000&&S.last.r==+$('rad').value)return;
+  load();
+}
+let loading=false;
+async function load(){
+  if(loading)return;loading=true;
+  const r=+$('rad').value, a=`(around:${r},${S.lat.toFixed(5)},${S.lon.toFixed(5)})`;
+  const q=`[out:json][timeout:25];(node${a}["natural"~"^(peak|volcano|hill|saddle)$"]["name"];node${a}["waterway"="waterfall"]["name"];way${a}["natural"="ridge"]["name"];nwr${a}["natural"="water"]["name"];);out center tags 400;`;
+  msg('Buscando accidentes geográficos a '+(r/1000)+' km…');
+  const key='rar_'+S.lat.toFixed(2)+'_'+S.lon.toFixed(2)+'_'+r;
+  let data=null;
+  for(const u of EP){
+    try{const res=await fetch(u,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'}});if(res.ok){data=await res.json();break}}catch(e){}
+  }
+  if(data){try{localStorage.setItem(key,JSON.stringify(data))}catch(e){}}
+  else{try{data=JSON.parse(localStorage.getItem(key)||'null')}catch(e){}}
+  loading=false;
+  if(!data){msg('No pude bajar los datos. Revise la conexión y toque Actualizar.');return}
+  S.last={lat:S.lat,lon:S.lon,r};
+  S.items=data.elements.map(el=>{
+    const t=el.tags||{},lat=el.lat??el.center?.lat,lon=el.lon??el.center?.lon;
+    if(lat==null)return null;
+    const k=t.natural==='volcano'||/volc[aá]n/i.test(t.name)?'volcano':t.waterway==='waterfall'?'waterfall':t.natural;
+    const ele=parseFloat(String(t.ele||'').replace(',','.'));
+    return {name:t['name:es']||t.name,kind:k,lat,lon,ele:isFinite(ele)?ele:null,wiki:t.wikipedia||null};
+  }).filter(Boolean);
+  msg(S.items.length?`${S.items.length} lugares cerca. Apunte con la cámara.`:'No encontré lugares con nombre en este radio. Pruebe con un radio mayor.');
+}
+
+/* Dibujo */
+const ar=$('ar');
+function rank(it){return (it.kind==='volcano'?3e5:0)+(it.ele||0)*10-it.d/50}
+function draw(){
+  requestAnimationFrame(draw);
+  const W=innerWidth,H=innerHeight;
+  const h=S.hdg==null?null:(S.hdg+off+360)%360;
+  $('hdg').textContent=h==null?'--°':Math.round(h)+'° '+['N','NE','E','SE','S','SO','O','NO'][Math.round(h/45)%8];
+  rose(h,W);
+  if(h==null||S.lat==null){ar.innerHTML='';return}
+  const vf=fov*H/W, me=S.alt;
+  const vis=[];
+  for(const it of S.items){
+    it.d=dist(S.lat,S.lon,it.lat,it.lon);
+    if(it.d<50)continue;
+    it.b=bearing(S.lat,S.lon,it.lat,it.lon);
+    const dx=diff(it.b,h);
+    if(Math.abs(dx)>fov/2+5)continue;
+    let ang=0;
+    if(it.ele!=null&&me!=null)ang=Math.atan2(it.ele-me,it.d)/D-(it.d/(2*R))*0.87/D;
+    else if(it.ele!=null)ang=Math.atan2(it.ele-1100,it.d)/D;
+    it.x=W/2+dx/fov*W;
+    it.y=H/2-(ang-S.pitch)/vf*H;
+    vis.push(it);
+  }
+  vis.sort((a,b)=>rank(b)-rank(a));
+  const placed=[],out=[];
+  for(const it of vis.slice(0,30)){
+    const w=Math.min(W*.62,Math.max(90,it.name.length*8+24)),hh=46;
+    let top=Math.min(it.y,H-150)-hh-24;
+    for(let i=0;i<12;i++){
+      const hit=placed.find(p=>Math.abs(p.x-it.x)<(p.w+w)/2+4&&top<p.top+p.h+4&&top+hh+4>p.top);
+      if(!hit)break;top=hit.top-hh-6;
+    }
+    if(top<90)continue;
+    placed.push({x:it.x,top,w,h:hh});
+    const stem=Math.max(8,Math.min(it.y,H-150)-top-hh);
+    const km=it.d<10000?(it.d/1000).toFixed(1):Math.round(it.d/1000);
+    out.push(`<div class="lab${it.kind==='volcano'?' v':''}${S.sel===it?' sel':''}" data-i="${S.items.indexOf(it)}" style="left:${it.x.toFixed(1)}px;top:${(top+hh+stem).toFixed(1)}px"><b>${esc(it.name)}<small>${km} km${it.ele!=null?' · '+Math.round(it.ele)+' m':''}</small></b><i style="height:${stem.toFixed(0)}px"></i></div>`);
+  }
+  const html=out.join('');
+  if(html!==ar._h){ar.innerHTML=html;ar._h=html}
+}
+function rose(h,W){
+  if(h==null){$('rose').innerHTML='';return}
+  const pts=[['N',0],['NE',45],['E',90],['SE',135],['S',180],['SO',225],['O',270],['NO',315]];
+  $('rose').innerHTML=pts.map(([n,a])=>{const dx=diff(a,h);return Math.abs(dx)<fov/2?`<span style="left:${(W/2+dx/fov*W).toFixed(0)}px">${n}</span>`:''}).join('');
+}
+ar.addEventListener('pointerdown',e=>{
+  const l=e.target.closest('.lab');if(!l)return;
+  const it=S.items[+l.dataset.i];S.sel=S.sel===it?null:it;
+  $('info').classList.toggle('on',!!S.sel);
+  if(!S.sel)return;
+  $('iname').textContent=it.name;
+  const w=it.wiki&&it.wiki.split(':');
+  $('itext').innerHTML=esc(`${KIND[it.kind]||'Lugar'} · a ${(it.d/1000).toFixed(1)} km hacia ${Math.round(it.b)}°`+(it.ele!=null?` · ${Math.round(it.ele)} m de altura`:''))+(w&&w.length>1?` · <a href="https://${esc(w[0])}.wikipedia.org/wiki/${encodeURIComponent(w.slice(1).join(':'))}" target="_blank" rel="noopener">Wikipedia</a>`:'');
+});
+$('info').addEventListener('click',()=>{S.sel=null;$('info').classList.remove('on')});
+
+/* Modo de prueba sin cámara: arrastre para girar */
+let dragX=null;
+addEventListener('pointerdown',e=>{if(S.demo&&!e.target.closest('footer,#sheet,.lab,#info'))dragX=e.clientX});
+addEventListener('pointermove',e=>{if(dragX!=null){S.hdg=(S.hdg-(e.clientX-dragX)/innerWidth*fov+360)%360;dragX=e.clientX}});
+addEventListener('pointerup',()=>dragX=null);
+
+$('go').onclick=async()=>{$('start').remove();await sensors();camera();gps();msg('Esperando GPS y brújula…');setTimeout(()=>{if(S.hdg==null)msg('La brújula no responde. En Ajustes puede usar una ubicación manual, o pruebe en Chrome (Android) o Safari (iPhone).')},6000)};
+$('demo').onclick=()=>{$('start').remove();S.demo=true;S.manual=true;S.hdg=60;S.pitch=0;S.lat=9.9325;S.lon=-84.0795;S.alt=1170;$('mlat').value=S.lat;$('mlon').value=S.lon;msg('Modo de prueba: arrastre a los lados para girar.');maybeLoad(true)};
+$('reload').onclick=()=>maybeLoad(true);
+$('rad').onchange=()=>maybeLoad(true);
+$('cfg').onclick=()=>$('sheet').classList.add('on');
+$('close').onclick=()=>$('sheet').classList.remove('on');
+const showv=()=>{$('fovv').textContent=fov;$('offv').textContent=(off>0?'+':'')+off};showv();
+$('fov').oninput=e=>{fov=+e.target.value;showv();save()};
+$('off').oninput=e=>{off=+e.target.value;showv();save()};
+$('useman').onclick=()=>{const a=parseFloat($('mlat').value),b=parseFloat($('mlon').value);if(!isFinite(a)||!isFinite(b)){msg('Escriba latitud y longitud.');return}S.manual=true;S.lat=a;S.lon=b;S.alt=null;$('sheet').classList.remove('on');maybeLoad(true)};
+$('usegps').onclick=()=>{S.manual=false;S.demo=false;$('sheet').classList.remove('on');if(watchId==null)gps();msg('Usando el GPS.')};
+requestAnimationFrame(draw);
+}
+</script>
+</body>
+</html>
